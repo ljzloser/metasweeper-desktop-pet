@@ -11,7 +11,7 @@
 - 可选对话气泡、鼠标穿透、总在最前、大小、透明度、帧率。
 - 长时间没有游戏事件会自己睡觉；鼠标操作或游戏事件会叫醒它。
 
-桌宠形象来自网络 Cheems 表情包，仅作个人桌面宠物使用；如果公开分发，请自行确认素材授权。
+桌宠形象来自网络 Cheems 表情包：[PNGWing 素材来源](https://w7.pngwing.com/pngs/132/187/png-transparent-cheems-dog.png)。素材授权尚未核实，代码的 GPLv3 许可证不代表该图片获得同样授权；公开再分发前请自行确认相关权利。
 
 ## 安装
 
@@ -65,6 +65,6 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 
 - 宿主：元扫雷 3.3.4 及以上，PySide6 6.12+。
 - 平台：Windows 优先；其他平台使用 Qt 的透明窗口能力，未做专门测试。
-- 桌宠素材由 `QPainter` 实时绘制，不依赖图片资源或 Pillow。
+- 桌宠使用随插件附带的透明 PNG，由 Qt 加载，动画与装饰由 `QPainter` 绘制；运行时不依赖 Pillow。
 
 [GPLv3 许可证](LICENSE)

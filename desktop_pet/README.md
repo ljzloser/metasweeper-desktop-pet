@@ -26,7 +26,7 @@
 
 ## 素材来源
 
-`assets/cheems.png` 由网络 Cheems 表情包整理而来，仅作个人桌面宠物使用；公开分发前请自行确认素材授权。
+`assets/cheems.png` 由网络 Cheems 表情包整理而来：[PNGWing 素材来源](https://w7.pngwing.com/pngs/132/187/png-transparent-cheems-dog.png)。素材授权尚未核实，代码的 GPLv3 许可证不代表该图片获得同样授权；公开再分发前请自行确认相关权利。
 
 ## 公平性
 

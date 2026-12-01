@@ -38,9 +38,9 @@ class DesktopPetWidget(QWidget):
 
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
-        title = QLabel("小雷桌宠")
+        title = QLabel("黄土狗桌宠")
         title.setStyleSheet("font-size: 18px; font-weight: 600;")
-        subtitle = QLabel("只读取官方插件事件，不读取游戏内存、不模拟输入。")
+        subtitle = QLabel("一只只会眯眼看的黄土狗。只读取官方插件事件，不读取游戏内存、不模拟输入。")
         subtitle.setWordWrap(True)
         subtitle.setStyleSheet("color: #8a8f98;")
         title_box.addWidget(title)

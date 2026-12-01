@@ -15,7 +15,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
-    QRadialGradient,
+    QPixmap,
 )
 from PySide6.QtWidgets import QMenu, QWidget
 
@@ -31,8 +31,7 @@ from .model import (
 # Drawing space; the whole pet is rendered in these coordinates and then
 # scaled to the configured window size.
 _CANVAS = 188.0
-_BODY_R = 60.0
-_BODY_Y = 6.0
+_ASSET_PATH = Path(__file__).resolve().with_name("assets") / "cheems.png"
 
 
 class SpeechBubble(QWidget):
@@ -143,6 +142,7 @@ class PetWindow(QWidget):
         self._drag_offset: QPoint | None = None
         self._drag_origin: QPoint | None = None
         self._bubble: SpeechBubble | None = None
+        self._pet_pixmap = QPixmap(str(_ASSET_PATH))
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
@@ -443,254 +443,94 @@ class PetWindow(QWidget):
 
         if mood == PetMood.LOSE:
             decay = max(0.0, 1.0 - elapsed / 1.2)
-            painter.translate(math.sin(elapsed * 38.0) * 3.0 * decay, 0.0)
+            painter.translate(
+                math.sin(elapsed * 38.0) * 4.0 * decay,
+                6.0 * decay,
+            )
+            painter.rotate(-4.0 * decay)
         elif mood == PetMood.WIN:
             decay = max(0.0, 1.0 - elapsed / 2.5)
-            painter.translate(0.0, -abs(math.sin(elapsed * 7.0)) * 12.0 * decay)
-        elif mood == PetMood.IDLE:
-            painter.translate(0.0, math.sin(now * 2.1) * 2.0)
+            painter.translate(
+                0.0,
+                -abs(math.sin(elapsed * 7.0)) * 14.0 * decay,
+            )
+            painter.rotate(math.sin(elapsed * 10.0) * 4.0 * decay)
         elif mood == PetMood.PLAYING:
             painter.translate(0.0, math.sin(now * 4.8) * 1.5)
-        else:
+            painter.rotate(math.sin(now * 2.4) * 1.2)
+        elif mood == PetMood.SLEEP:
             painter.translate(0.0, math.sin(now * 1.2) * 1.0)
+            painter.rotate(2.0)
+            painter.setOpacity(painter.opacity() * 0.82)
+        else:
+            painter.translate(0.0, math.sin(now * 2.1) * 2.0)
 
         poke = self._poke_progress(now)
         if poke is not None:
             squash = math.sin(poke * math.pi)
-            painter.translate(0.0, _BODY_Y + _BODY_R)
+            painter.translate(0.0, 82.0)
             painter.scale(1.0 + 0.12 * squash, 1.0 - 0.10 * squash)
-            painter.translate(0.0, -(_BODY_Y + _BODY_R))
+            painter.translate(0.0, -82.0)
+        elif mood in (PetMood.IDLE, PetMood.SLEEP):
+            breathe = 1.0 + 0.012 * math.sin(now * 2.1)
+            painter.translate(0.0, 82.0)
+            painter.scale(breathe, breathe)
+            painter.translate(0.0, -82.0)
 
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 42))
-        painter.drawEllipse(
-            QPointF(0.0, _BODY_Y + _BODY_R + 17.0),
-            _BODY_R * 0.72,
-            7.0,
-        )
+        painter.setBrush(QColor(0, 0, 0, 45))
+        painter.drawEllipse(QPointF(0.0, 82.0), 52.0, 8.0)
 
-        self._paint_spikes(painter)
-        self._paint_fuse(painter, now)
-        self._paint_body(painter)
-        self._paint_face(painter, now, elapsed)
+        target = QRectF(-86.0, -88.0, 172.0, 172.0)
+        if self._pet_pixmap.isNull():
+            self._paint_fallback(painter)
+        else:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.drawPixmap(
+                target,
+                self._pet_pixmap,
+                QRectF(self._pet_pixmap.rect()),
+            )
 
         if mood == PetMood.WIN:
             self._paint_sparkles(painter, elapsed)
+        elif mood == PetMood.LOSE:
+            self._paint_tear(painter, now)
         elif mood == PetMood.SLEEP:
             self._paint_zzz(painter, now)
 
         painter.restore()
 
-    def _paint_spikes(self, painter: QPainter) -> None:
+    def _paint_fallback(self, painter: QPainter) -> None:
+        painter.setPen(QPen(QColor("#8a6a2a"), 2.0))
+        painter.setBrush(QColor("#e8c56a"))
+        painter.drawEllipse(QPointF(0.0, 0.0), 68.0, 68.0)
+        for direction in (-1.0, 1.0):
+            path = QPainterPath()
+            path.moveTo(direction * 30.0, -56.0)
+            path.lineTo(direction * 60.0, -86.0)
+            path.lineTo(direction * 64.0, -40.0)
+            path.closeSubpath()
+            painter.drawPath(path)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#1b1d26"))
+        painter.drawEllipse(QPointF(-24.0, -8.0), 6.0, 8.0)
+        painter.drawEllipse(QPointF(24.0, -8.0), 6.0, 8.0)
+        painter.drawEllipse(QPointF(0.0, 18.0), 9.0, 6.0)
+
+    def _paint_tear(self, painter: QPainter, now: float) -> None:
+        pulse = 0.6 + 0.4 * abs(math.sin(now * 4.0))
         painter.save()
-        painter.translate(0.0, _BODY_Y)
-        painter.setPen(QPen(QColor("#12141a"), 1.1))
-        painter.setBrush(QColor("#20242e"))
-        for index in range(12):
-            painter.save()
-            painter.rotate(index * 30.0 + 15.0)
-            path = QPainterPath()
-            path.moveTo(-7.0, -_BODY_R + 6.0)
-            path.lineTo(0.0, -_BODY_R - 11.0)
-            path.lineTo(7.0, -_BODY_R + 6.0)
-            path.closeSubpath()
-            painter.drawPath(path)
-            painter.restore()
-        painter.restore()
-
-    def _paint_fuse(self, painter: QPainter, now: float) -> None:
-        path = QPainterPath(QPointF(5.0, _BODY_Y - _BODY_R + 4.0))
-        path.cubicTo(10.0, -70.0, 26.0, -66.0, 24.0, -84.0)
-        painter.setPen(
-            QPen(
-                QColor("#b08a3e"),
-                5.0,
-                Qt.PenStyle.SolidLine,
-                Qt.PenCapStyle.RoundCap,
-                Qt.PenJoinStyle.RoundJoin,
-            )
-        )
-        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(90, 170, 255, int(210 * pulse)))
+        path = QPainterPath()
+        path.moveTo(-46.0, -16.0)
+        path.cubicTo(-56.0, -2.0, -56.0, 10.0, -46.0, 10.0)
+        path.cubicTo(-36.0, 10.0, -36.0, -2.0, -46.0, -16.0)
         painter.drawPath(path)
-
-        spark_radius = 3.6 + 1.2 * math.sin(now * 9.0)
-        glow = QRadialGradient(QPointF(24.0, -84.0), 13.0)
-        glow.setColorAt(0.0, QColor(255, 190, 60, 185))
-        glow.setColorAt(1.0, QColor(255, 190, 60, 0))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(glow)
-        painter.drawEllipse(QPointF(24.0, -84.0), 13.0, 13.0)
-        painter.setBrush(QColor("#ffcc33"))
-        painter.drawEllipse(QPointF(24.0, -84.0), spark_radius, spark_radius)
-
-    def _paint_body(self, painter: QPainter) -> None:
-        rect = QRectF(
-            -_BODY_R,
-            _BODY_Y - _BODY_R,
-            _BODY_R * 2.0,
-            _BODY_R * 2.0,
-        )
-        gradient = QRadialGradient(
-            QPointF(-22.0, _BODY_Y - 24.0),
-            _BODY_R * 1.55,
-        )
-        gradient.setColorAt(0.0, QColor("#7b8499"))
-        gradient.setColorAt(0.45, QColor("#454c5e"))
-        gradient.setColorAt(1.0, QColor("#1b1e26"))
-        painter.setPen(QPen(QColor("#101218"), 2.4))
-        painter.setBrush(gradient)
-        painter.drawEllipse(rect)
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 45))
-        painter.drawEllipse(QRectF(-40.0, -38.0, 30.0, 17.0))
-
-    def _paint_face(self, painter: QPainter, now: float, elapsed: float) -> None:
-        mood = self._mood
-        eye_y = _BODY_Y - 8.0
-        eye_dx = 21.0
-        eye_w = 15.0
-        eye_h = 19.0
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(255, 143, 163, 80))
-        painter.drawEllipse(QPointF(-36.0, _BODY_Y + 14.0), 9.0, 5.5)
-        painter.drawEllipse(QPointF(36.0, _BODY_Y + 14.0), 9.0, 5.5)
-
-        if mood in (PetMood.WIN, PetMood.SLEEP):
-            painter.setPen(
-                QPen(
-                    QColor("#14161d"),
-                    3.4,
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                )
-            )
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            for direction in (-1.0, 1.0):
-                path = QPainterPath()
-                x = direction * eye_dx
-                if mood == PetMood.WIN:
-                    path.moveTo(x - 7.0, eye_y + 3.0)
-                    path.quadTo(x, eye_y - 6.0, x + 7.0, eye_y + 3.0)
-                else:
-                    path.moveTo(x - 7.0, eye_y - 1.0)
-                    path.quadTo(x, eye_y + 6.0, x + 7.0, eye_y - 1.0)
-                painter.drawPath(path)
-        else:
-            blink = self._blink_factor(now)
-            if mood == PetMood.LOSE:
-                eye_h *= 0.72
-            height = eye_h * blink
-            look_x = math.sin(now * 0.9) * 2.4 if mood == PetMood.PLAYING else 0.0
-            look_y = 1.5 if mood == PetMood.PLAYING else 0.6
-
-            for direction in (-1.0, 1.0):
-                x = direction * eye_dx
-                if blink < 0.2:
-                    painter.setPen(
-                        QPen(
-                            QColor("#14161d"),
-                            3.2,
-                            Qt.PenStyle.SolidLine,
-                            Qt.PenCapStyle.RoundCap,
-                        )
-                    )
-                    painter.drawLine(
-                        QPointF(x - 7.0, eye_y),
-                        QPointF(x + 7.0, eye_y),
-                    )
-                    continue
-                painter.setPen(QPen(QColor("#14161d"), 1.2))
-                painter.setBrush(QColor("#f7f3e8"))
-                painter.drawEllipse(
-                    QRectF(x - eye_w / 2.0, eye_y - height / 2.0, eye_w, height)
-                )
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor("#1b1d26"))
-                painter.drawEllipse(
-                    QRectF(
-                        x - 3.5 + look_x,
-                        eye_y - 4.5 + look_y,
-                        7.0,
-                        9.0 * min(1.0, height / eye_h),
-                    )
-                )
-                painter.setBrush(QColor(255, 255, 255, 210))
-                painter.drawEllipse(
-                    QPointF(x - 1.0 + look_x, eye_y - 2.5 + look_y),
-                    1.3,
-                    1.3,
-                )
-
-            if mood == PetMood.LOSE:
-                painter.setPen(
-                    QPen(
-                        QColor("#14161d"),
-                        2.4,
-                        Qt.PenStyle.SolidLine,
-                        Qt.PenCapStyle.RoundCap,
-                    )
-                )
-                painter.drawLine(
-                    QPointF(-eye_dx - 8.0, eye_y - 10.0),
-                    QPointF(-eye_dx + 6.0, eye_y - 15.0),
-                )
-                painter.drawLine(
-                    QPointF(eye_dx + 8.0, eye_y - 10.0),
-                    QPointF(eye_dx - 6.0, eye_y - 15.0),
-                )
-
-        mouth_y = _BODY_Y + 20.0
-        if mood == PetMood.WIN:
-            path = QPainterPath()
-            path.moveTo(-14.0, mouth_y - 2.0)
-            path.quadTo(0.0, mouth_y + 18.0, 14.0, mouth_y - 2.0)
-            path.quadTo(0.0, mouth_y + 6.0, -14.0, mouth_y - 2.0)
-            path.closeSubpath()
-            painter.setPen(QPen(QColor("#14161d"), 1.4))
-            painter.setBrush(QColor("#2a1116"))
-            painter.drawPath(path)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#ff8fa3"))
-            painter.drawEllipse(QPointF(0.0, mouth_y + 7.0), 6.0, 3.0)
-        elif mood == PetMood.PLAYING:
-            painter.setPen(QPen(QColor("#14161d"), 1.4))
-            painter.setBrush(QColor("#2a1116"))
-            painter.drawEllipse(QPointF(0.0, mouth_y + 2.0), 5.0, 6.0)
-        elif mood == PetMood.LOSE:
-            painter.setPen(
-                QPen(
-                    QColor("#14161d"),
-                    2.6,
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                )
-            )
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawArc(
-                QRectF(-11.0, mouth_y + 2.0, 22.0, 12.0),
-                25 * 16,
-                130 * 16,
-            )
-        elif mood == PetMood.SLEEP:
-            painter.setPen(QPen(QColor("#14161d"), 1.4))
-            painter.setBrush(QColor("#2a1116"))
-            painter.drawEllipse(QPointF(0.0, mouth_y + 1.0), 4.0, 4.5)
-        else:
-            painter.setPen(
-                QPen(
-                    QColor("#14161d"),
-                    2.6,
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                )
-            )
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            path = QPainterPath()
-            path.moveTo(-9.0, mouth_y - 2.0)
-            path.quadTo(0.0, mouth_y + 9.0, 9.0, mouth_y - 2.0)
-            painter.drawPath(path)
+        painter.setBrush(QColor(255, 255, 255, 160))
+        painter.drawEllipse(QPointF(-49.0, 2.0), 2.0, 3.0)
+        painter.restore()
 
     def _paint_sparkles(self, painter: QPainter, elapsed: float) -> None:
         painter.save()
@@ -699,7 +539,7 @@ class PetWindow(QWidget):
             angle = index * math.pi / 3.0 + elapsed * 1.6
             radius = 78.0 + 6.0 * math.sin(elapsed * 5.0 + index)
             x = math.cos(angle) * radius
-            y = _BODY_Y + math.sin(angle) * radius * 0.85
+            y = math.sin(angle) * radius * 0.85
             alpha = int(150 + 80 * math.sin(elapsed * 6.0 + index))
             painter.setBrush(QColor(255, 214, 92, max(0, min(255, alpha))))
             painter.save()
@@ -727,7 +567,7 @@ class PetWindow(QWidget):
             alpha = int(200 * (1.0 - phase))
             painter.setPen(QColor(220, 230, 255, max(0, alpha)))
             painter.drawText(
-                QPointF(32.0 + phase * 16.0, -28.0 - phase * 36.0),
+                QPointF(64.0 + phase * 18.0, -64.0 - phase * 34.0),
                 "Z",
             )
         painter.restore()

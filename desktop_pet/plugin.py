@@ -33,12 +33,12 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
     def plugin_info(cls) -> PluginInfo:
         return PluginInfo(
             name="desktop_pet",
-            display_name=_translate("DesktopPet", "桌宠"),
-            version="0.1.0",
+            display_name=_translate("DesktopPet", "黄土狗桌宠"),
+            version="0.2.0",
             author="ljzloser",
             description=_translate(
                 "DesktopPet",
-                "桌面小雷：拖动换位置，右键打开菜单；开始、胜利、失败时会切换表情。",
+                "桌面黄土狗：拖动换位置，右键打开菜单；开始、胜利、失败时会切换表情。",
             ),
             icon=QIcon(str(Path(__file__).with_name("icon.svg"))),
             show_window=False,
@@ -193,9 +193,9 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
 
     def _on_pet_poked(self) -> None:
         texts = [
+            _translate("DesktopPet", "汪！"),
             _translate("DesktopPet", "别戳啦！"),
-            _translate("DesktopPet", "痒～"),
-            _translate("DesktopPet", "再戳就要炸了！"),
+            _translate("DesktopPet", "再戳就咬你！"),
         ]
         self.run_on_gui(self._say, str(random.choice(texts)))
 

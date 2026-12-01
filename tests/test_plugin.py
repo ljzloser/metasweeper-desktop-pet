@@ -10,7 +10,7 @@ from desktop_pet.plugin import DesktopPetPlugin
 def test_plugin_info_is_stable(qapp):
     info = DesktopPetPlugin.plugin_info()
     assert info.name == "desktop_pet"
-    assert info.version == "0.1.0"
+    assert info.version == "0.2.0"
     assert info.show_window is False
     assert info.window_mode is WindowMode.TAB
     assert info.other_info is DesktopPetConfig

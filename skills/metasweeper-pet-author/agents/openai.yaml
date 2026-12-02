@@ -1,0 +1,4 @@
+interface:
+  display_name: "MetaSweeper 桌宠制作"
+  short_description: "制作 SVG 与 PNG 桌宠资源包，配置扫雷互动、校验预览并打包交付"
+  default_prompt: "使用 $metasweeper-pet-author 制作一只原创桌宠，配置扫雷陪玩动作并校验、预览和打包。"

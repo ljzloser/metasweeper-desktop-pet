@@ -87,6 +87,13 @@ class DesktopPetConfig(OtherInfoBase):
         description=_translate("DesktopPet", "长时间没有游戏事件后进入睡觉动画"),
     )
 
+    mouse_reactions = BoolConfig(True, "响应游戏鼠标事件")
+    metric_reactions = BoolConfig(True, "响应实时指标")
+    show_metrics = BoolConfig(True, "显示指标牌")
+    quiet_mode = BoolConfig(False, "安静陪玩", description="保留动作，关闭自动台词")
+    reduced_motion = BoolConfig(False, "减少动态效果")
+    poll_interval_ms = IntConfig(1000, "指标查询间隔（毫秒）", min_value=500, max_value=5000, step=500)
+
     def snapshot(self) -> PetSettings:
         """Build an immutable snapshot for the GUI thread."""
         return PetSettings(
@@ -99,4 +106,10 @@ class DesktopPetConfig(OtherInfoBase):
             animation_fps=int(self.animation_fps),
             idle_sleep_minutes=int(self.idle_sleep_minutes),
             show_on_start=bool(self.show_on_start),
+            mouse_reactions=bool(self.mouse_reactions),
+            metric_reactions=bool(self.metric_reactions),
+            show_metrics=bool(self.show_metrics),
+            quiet_mode=bool(self.quiet_mode),
+            reduced_motion=bool(self.reduced_motion),
+            poll_interval_ms=int(self.poll_interval_ms),
         )

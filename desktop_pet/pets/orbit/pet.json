@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "orbit",
+  "name": "轨道光球",
+  "version": "1.0.0",
+  "author": "MetaSweeper Desktop Pet contributors",
+  "license": "GPL-3.0-or-later",
+  "description": "简洁几何光球，验证同一运行器支持完全不同的角色结构。",
+  "canvas": [188, 188],
+  "animations": {
+    "idle": {"frames": ["assets/orbit.svg"], "fps": 8, "loop": true, "motion": "breathe"},
+    "playing": {"frames": ["assets/orbit.svg"], "fps": 8, "loop": true, "motion": "breathe"},
+    "win": {"frames": ["assets/happy.svg"], "fps": 8, "loop": true, "motion": "bounce"},
+    "lose": {"frames": ["assets/sleep.svg"], "fps": 8, "loop": true, "motion": "shake"},
+    "sleep": {"frames": ["assets/sleep.svg"], "fps": 8, "loop": true, "motion": "breathe"},
+    "poke": {"frames": ["assets/happy.svg"], "fps": 8, "loop": false, "motion": "bounce"},
+    "drag": {"frames": ["assets/orbit.svg"], "fps": 8, "loop": true, "motion": "shake"},
+    "study": {"frames": ["assets/orbit.svg"], "fps": 8, "loop": true, "motion": "breathe"},
+    "replay": {"frames": ["assets/orbit.svg"], "fps": 8, "loop": true, "motion": "breathe"}
+  },
+  "reactions": {
+    "pet.poke": {"animation": "poke", "text": "叮。能量补充完毕。", "priority": 60, "duration": 2, "cooldown": 2},
+    "game.playing": {"animation": "playing", "text": "", "priority": 20, "duration": 2, "cooldown": 5},
+    "game.win": {"animation": "win", "text": "这颗星为你亮起。", "priority": 100, "duration": 5, "cooldown": 2},
+    "game.fail": {"animation": "lose", "text": "休息一拍，再出发。", "priority": 100, "duration": 4, "cooldown": 2},
+    "game.lose": {"animation": "lose", "text": "休息一拍，再出发。", "priority": 100, "duration": 4, "cooldown": 2}
+  },
+  "metric_rules": []
+}

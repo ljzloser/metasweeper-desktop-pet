@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "starter-spark",
+  "name": "光点模板",
+  "version": "1.0.0",
+  "author": "MetaSweeper Desktop Pet contributors",
+  "license": "GPL-3.0-or-later",
+  "canvas": [188, 188],
+  "animations": {
+    "idle": {
+      "frames": ["assets/spark.svg"],
+      "fps": 8,
+      "loop": true,
+      "motion": "breathe"
+    }
+  },
+  "reactions": {
+    "pet.poke": {
+      "animation": "idle",
+      "text": "我在这里。",
+      "priority": 20,
+      "duration": 2,
+      "cooldown": 3
+    }
+  },
+  "metric_rules": []
+}

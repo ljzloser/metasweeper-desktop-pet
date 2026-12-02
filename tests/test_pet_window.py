@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtTest import QTest
 
 from desktop_pet.model import PetMood, PetSettings, PetStateStore
 from desktop_pet.pet_window import PetWindow
@@ -57,6 +58,30 @@ def test_poke_wakes_sleeping_pet(qapp, tmp_path):
         pet.close_pet()
 
 
+def test_poke_uses_dynamic_history_text(qapp, tmp_path, monkeypatch):
+    pet = PetWindow(tmp_path / "state.json", _settings())
+    messages = []
+    monkeypatch.setattr(pet, "say", lambda text, *args, **kwargs: messages.append(text))
+    pet.set_poke_text_provider(lambda: "根据历史，本次胜率约 32%，预计 3BV 约 66。")
+    try:
+        pet.poke()
+        assert messages == ["根据历史，本次胜率约 32%，预计 3BV 约 66。"]
+    finally:
+        pet.close_pet()
+
+
+def test_poke_falls_back_to_pack_text_without_history(qapp, tmp_path, monkeypatch):
+    pet = PetWindow(tmp_path / "state.json", _settings())
+    messages = []
+    monkeypatch.setattr(pet, "say", lambda text, *args, **kwargs: messages.append(text))
+    pet.set_poke_text_provider(lambda: None)
+    try:
+        pet.poke()
+        assert messages == [pet.pack.reactions["pet.poke"]["text"]]
+    finally:
+        pet.close_pet()
+
+
 def test_speech_bubble_disabled_creates_no_window(qapp, tmp_path):
     pet = PetWindow(tmp_path / "state.json", _settings(speech_bubble=False))
     try:
@@ -75,6 +100,28 @@ def test_click_through_sets_window_flag(qapp, tmp_path):
         pet.close_pet()
 
 
+def test_unexpected_window_resize_is_repaired(qapp, tmp_path):
+    pet = PetWindow(tmp_path / "state.json", _settings())
+    try:
+        pet.show_pet()
+        pet.resize(26, 26)
+        assert pet.size() == QSize(26, 26)
+        QTest.qWait(80)
+        assert pet.size() == pet._window_size()
+    finally:
+        pet.close_pet()
+
+
+def test_show_restores_target_size_after_external_resize(qapp, tmp_path):
+    pet = PetWindow(tmp_path / "state.json", _settings())
+    try:
+        pet.resize(26, 26)
+        pet.show_pet()
+        assert pet.size() == pet._window_size()
+    finally:
+        pet.close_pet()
+
+
 def test_position_is_persisted(qapp, tmp_path):
     path = tmp_path / "state.json"
     pet = PetWindow(path, _settings())
@@ -89,6 +136,7 @@ def test_position_is_persisted(qapp, tmp_path):
 def test_paused_stops_timer(qapp, tmp_path):
     pet = PetWindow(tmp_path / "state.json", _settings())
     try:
+        pet.show_pet()
         assert pet._timer.isActive()
         pet.set_paused(True)
         assert not pet._timer.isActive()

@@ -23,12 +23,12 @@ class PetMood(StrEnum):
 
 
 def mood_for_game_status(status: int) -> PetMood:
-    """Map ``GameStatusChangeEvent.current_status`` to a pet mood."""
-    if status in (3, 4):
+    """Map actual GAME_EVENT_STATE_MAP wire codes, not GameBoardState."""
+    if status == 2:
         return PetMood.PLAYING
-    if status in (6, 8):
+    if status == 3:
         return PetMood.WIN
-    if status in (5, 7):
+    if status == 4:
         return PetMood.LOSE
     return PetMood.IDLE
 
@@ -64,6 +64,12 @@ class PetSettings:
     animation_fps: int = 20
     idle_sleep_minutes: int = 5
     show_on_start: bool = True
+    mouse_reactions: bool = True
+    metric_reactions: bool = True
+    show_metrics: bool = True
+    quiet_mode: bool = False
+    reduced_motion: bool = False
+    poll_interval_ms: int = 1000
 
 
 @dataclass

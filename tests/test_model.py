@@ -16,13 +16,10 @@ from desktop_pet.model import (
 
 
 def test_game_status_mapping():
-    assert mood_for_game_status(3) is PetMood.PLAYING
-    assert mood_for_game_status(4) is PetMood.PLAYING
-    assert mood_for_game_status(6) is PetMood.WIN
-    assert mood_for_game_status(8) is PetMood.WIN
-    assert mood_for_game_status(5) is PetMood.LOSE
-    assert mood_for_game_status(7) is PetMood.LOSE
-    for status in (0, 1, 2, 9, 10):
+    assert mood_for_game_status(2) is PetMood.PLAYING
+    assert mood_for_game_status(3) is PetMood.WIN
+    assert mood_for_game_status(4) is PetMood.LOSE
+    for status in (0, 1, 5, 6, 7, 8, 9, 10):
         assert mood_for_game_status(status) is PetMood.IDLE
 
 
@@ -77,3 +74,5 @@ def test_default_settings():
     assert settings.scale == 1.0
     assert settings.speech_bubble is True
     assert settings.animation_fps == 20
+    assert settings.mouse_reactions is True
+    assert settings.metric_reactions is True

@@ -1,163 +1,89 @@
-"""Frameless, transparent, always-on-top desktop pet window."""
+"""Generic, non-activating SVG/PNG companion window."""
 from __future__ import annotations
 
 import math
-import random
 import time
+from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (
-    QColor,
-    QFont,
-    QFontMetrics,
-    QGuiApplication,
-    QPainter,
-    QPainterPath,
-    QPen,
-    QPixmap,
-)
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QLabel, QMenu, QWidget
 
-from .model import (
-    PetMood,
-    PetSettings,
-    PetState,
-    PetStateStore,
-    clamp_position,
-    default_position,
-)
-
-# Drawing space; the whole pet is rendered in these coordinates and then
-# scaled to the configured window size.
-_CANVAS = 188.0
-_ASSET_PATH = Path(__file__).resolve().with_name("assets") / "cheems.png"
+from .behavior import BehaviorEngine, MetricRules
+from .model import PetMood, PetSettings, PetState, PetStateStore, clamp_position, default_position
+from .packs import PetPack, bundled_packs
 
 
-class SpeechBubble(QWidget):
-    """Tiny click-through bubble shown above the pet."""
-
+class SpeechBubble(QLabel):
     def __init__(self) -> None:
         super().__init__(None)
-        self.setWindowFlags(
-            Qt.WindowType.ToolTip
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-            | Qt.WindowType.WindowTransparentForInput
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowFlags(Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint |
+                            Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._text = ""
-        self._font = QFont("Microsoft YaHei UI", 9)
-        self._hide_timer = QTimer(self)
-        self._hide_timer.setSingleShot(True)
-        self._hide_timer.timeout.connect(self.hide)
+        self.setStyleSheet("background:#fff9e9;color:#253448;border:1px solid #b9c8d9;border-radius:10px;padding:10px;")
+        self.setFont(QFont("Microsoft YaHei UI", 9))
+        self.setWordWrap(True)
+        self.setMaximumWidth(290)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.hide)
 
     def show_message(self, text: str, anchor: QWidget, duration_ms: int = 3500) -> None:
-        self._text = text
-        metrics = QFontMetrics(self._font)
-        bounds = metrics.boundingRect(
-            QRect(0, 0, 260, 1000),
-            Qt.TextFlag.TextWordWrap,
-            text,
-        )
-        width = max(96, min(260, bounds.width() + 30))
-        height = bounds.height() + 30
-        self.resize(width, height)
-
-        anchor_point = anchor.mapToGlobal(QPoint(anchor.width() // 2, 0))
-        x = anchor_point.x() - width // 2
-        y = anchor_point.y() - height + 2
-
+        self.setText(text[:500])
+        self.adjustSize()
         screen = anchor.screen() or QGuiApplication.primaryScreen()
-        if screen is not None:
+        position = anchor.pos() + QPoint((anchor.width() - self.width()) // 2, -self.height() - 6)
+        if screen:
             area = screen.availableGeometry()
-            if y < area.top():
-                bottom = anchor.mapToGlobal(QPoint(0, anchor.height()))
-                y = bottom.y() - 2
-            x = min(max(x, area.left()), area.right() - width + 1)
-            y = min(max(y, area.top()), area.bottom() - height + 1)
-
-        self.move(x, y)
+            if position.y() < area.top():
+                position.setY(anchor.y() + anchor.height())
+            position = clamp_position(position, self.size(), area)
+        self.move(position)
         self.show()
-        self.raise_()
-        self.update()
-        self._hide_timer.start(max(800, duration_ms))
-
-    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-
-        body = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 11.0)
-        path = QPainterPath()
-        path.addRoundedRect(body, 10.0, 10.0)
-
-        painter.setPen(QPen(QColor("#cfc6ae"), 1.2))
-        painter.setBrush(QColor(255, 253, 245, 245))
-        painter.drawPath(path)
-
-        tail = QPainterPath()
-        tail.moveTo(self.width() / 2.0 - 7.0, self.height() - 10.0)
-        tail.lineTo(self.width() / 2.0 + 7.0, self.height() - 10.0)
-        tail.lineTo(self.width() / 2.0, self.height() - 1.0)
-        tail.closeSubpath()
-        painter.setPen(QPen(QColor("#cfc6ae"), 1.2))
-        painter.setBrush(QColor(255, 253, 245, 245))
-        painter.drawPath(tail)
-
-        painter.setPen(QColor("#3a3326"))
-        painter.setFont(self._font)
-        painter.drawText(
-            QRectF(14.0, 9.0, self.width() - 28.0, self.height() - 28.0),
-            Qt.AlignmentFlag.AlignLeft
-            | Qt.AlignmentFlag.AlignVCenter
-            | Qt.TextFlag.TextWordWrap,
-            self._text,
-        )
+        self._timer.start(max(800, duration_ms))
 
 
 class PetWindow(QWidget):
-    """A small drawn mine with a face, living on the desktop."""
-
     poked = Signal()
+    visibility_changed = Signal(bool)
 
-    def __init__(self, state_path: Path, settings: PetSettings) -> None:
+    def __init__(self, state_path: Path, settings: PetSettings, pack: PetPack | None = None) -> None:
         super().__init__(None)
         self._store = PetStateStore(state_path)
         self._state = self._store.load()
         self._settings = settings
-
         self._mood = PetMood.IDLE
-        self._mood_started = time.monotonic()
         self._mood_until = 0.0
         self._last_activity = time.monotonic()
-        self._next_blink = self._last_activity + random.uniform(2.5, 5.5)
-        self._blink_until = 0.0
-        self._poke_at = -10.0
         self._paused = False
-        self._dragging = False
+        self._paused_at = 0.0
         self._drag_offset: QPoint | None = None
         self._drag_origin: QPoint | None = None
+        self._dragging = False
         self._bubble: SpeechBubble | None = None
-        self._pet_pixmap = QPixmap(str(_ASSET_PATH))
-
+        self._cache: dict[Path, QPixmap] = {}
+        self._metrics: dict = {}
+        self._animation = "idle"
+        self._animation_started = time.monotonic()
+        self._next_idle = time.monotonic() + 25
+        self._look_direction = 0.0
+        self._poke_text_provider: Callable[[], str | None] | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-
+        self._geometry_repair = QTimer(self)
+        self._geometry_repair.setSingleShot(True)
+        self._geometry_repair.setInterval(30)
+        self._geometry_repair.timeout.connect(self._repair_window_geometry)
+        self._screen_handle = None
+        self.set_pack(pack or bundled_packs()[0])
         self._apply_window_flags()
-        self.resize(self._window_size())
         self._restore_position()
-        self._timer.start(self._interval())
-
-    # ── public API ────────────────────────────────────────────────────
 
     @property
     def mood(self) -> PetMood:
@@ -167,407 +93,403 @@ class PetWindow(QWidget):
     def paused(self) -> bool:
         return self._paused
 
-    def show_pet(self) -> None:
-        self._last_activity = time.monotonic()
-        if self._mood == PetMood.SLEEP:
-            self._mood = PetMood.IDLE
+    def set_pack(self, pack: PetPack) -> None:
+        self.pack = pack
+        self._engine = BehaviorEngine(pack.reactions)
+        self._rules = MetricRules(pack.metric_rules)
+        self._cache.clear()
+        self._animation = "idle"
+        self._animation_started = time.monotonic()
+        self.resize(self._window_size())
         self._clamp_to_screen()
-        self.show()
-        self.raise_()
+        self.setWindowTitle(pack.name)
+        if self.isVisible():
+            self.handle_event("pet.loaded")
         self.update()
 
+    def set_animation(self, name: str) -> None:
+        name = name if name in self.pack.animations else "idle"
+        if name != self._animation:
+            self._animation = name
+            self._animation_started = time.monotonic()
+        self.update()
+
+    def handle_event(
+        self,
+        name: str,
+        metrics: dict | None = None,
+        text: str = "",
+        *,
+        use_reaction_text: bool = True,
+    ) -> None:
+        now = time.monotonic()
+        if metrics is not None:
+            self._metrics = dict(metrics)
+        if name == "round.reset":
+            self._rules.reset()
+            self._engine.reset()
+            self._engine.base = "idle"
+            self._mood_until = 0
+            self._last_activity = now
+        if name == "host.disconnected":
+            self._metrics.clear()
+            self._engine.base = "idle"
+            self._engine.reset()
+            self.set_animation("idle")
+        if name.startswith("pointer.") and not self._settings.mouse_reactions:
+            return
+        if name.startswith("game.") and not self._settings.game_reactions:
+            return
+        if name == "pointer.move":
+            column = self._metrics.get("pointer_col")
+            columns = self._metrics.get("cols")
+            if isinstance(column, (int, float)) and isinstance(columns, (int, float)) and columns > 1:
+                self._look_direction = max(-1, min(1, 2 * column / (columns - 1) - 1))
+        if name in {"game.ready", "game.playing", "game.joking", "game.study", "game.probability", "game.replay", "game.replay_probability"}:
+            self._engine.base = {"game.playing": "playing", "game.joking": "playing", "game.study": "study", "game.probability": "study", "game.replay": "replay", "game.replay_probability": "replay"}.get(name, "idle")
+        if name in {"game.win", "game.lose", "game.finished"}:
+            self._engine.base = "idle"
+        if name.startswith("pointer.") and name != "pointer.move":
+            self._last_activity = now
+            self._mood = PetMood.IDLE
+        if name.startswith("game."):
+            self._last_activity = now
+            self._mood = PetMood.IDLE
+        if self._paused:
+            return
+        if name in {"metrics.updated", "game.finished"} and self._settings.metric_reactions:
+            for event in self._rules.update(self._metrics):
+                self.handle_event(event)
+        action = self._engine.trigger(name, now)
+        if action:
+            self.set_animation(action.animation)
+            if not self._settings.quiet_mode:
+                message = text or (action.text if use_reaction_text else "")
+                self.say(message)
+        if text and name == "game.finished" and not self._settings.quiet_mode:
+            self.say(text, 6000)
+        self.update()
+
+    def show_pet(self) -> None:
+        was_hidden = not self.isVisible()
+        self._last_activity = time.monotonic()
+        self._mood = PetMood.IDLE
+        self._ensure_window_size()
+        self._clamp_to_screen()
+        self.show()
+        if not self._paused:
+            self._timer.start(self._interval())
+        self.visibility_changed.emit(True)
+        if was_hidden:
+            self.handle_event("pet.loaded")
+
     def hide_pet(self) -> None:
-        if self._bubble is not None:
+        if self._bubble:
             self._bubble.hide()
         self.hide()
+        self._timer.stop()
         self._save_state()
+        self.visibility_changed.emit(False)
 
     def close_pet(self) -> None:
         self._timer.stop()
-        if self._bubble is not None:
-            self._bubble.close()
-            self._bubble = None
-        self._save_state()
         self.close()
         self.deleteLater()
 
-    def set_mood(self, mood: PetMood, duration_ms: int = 0) -> None:
-        now = time.monotonic()
-        self._last_activity = now
-        if mood == self._mood and duration_ms == 0 and now < self._mood_until:
-            # A status event can arrive after the finished event. Keep the
-            # timed win/lose reaction instead of clearing its deadline.
-            return
-        self._mood = mood
-        self._mood_started = now
-        self._mood_until = now + duration_ms / 1000.0 if duration_ms > 0 else 0.0
-        self.update()
-
     def say(self, text: str, duration_ms: int = 3500) -> None:
-        if not text or not self._settings.speech_bubble:
+        if not text or not self._settings.speech_bubble or not self.isVisible():
             return
         if self._bubble is None:
             self._bubble = SpeechBubble()
         self._bubble.show_message(text, self, duration_ms)
 
+    def set_poke_text_provider(self, provider: Callable[[], str | None] | None) -> None:
+        self._poke_text_provider = provider
+
     def poke(self) -> None:
-        self._poke_at = time.monotonic()
-        self._last_activity = self._poke_at
+        message = None
+        if self._poke_text_provider is not None:
+            try:
+                candidate = self._poke_text_provider()
+            except Exception:
+                candidate = None
+            if isinstance(candidate, str) and candidate.strip():
+                message = candidate.strip()
+        self._last_activity = time.monotonic()
         if self._mood == PetMood.SLEEP:
             self._mood = PetMood.IDLE
-        self.update()
+        self.handle_event(
+            "pet.poke",
+            text=message or "",
+            use_reaction_text=message is None,
+        )
+
+    def set_mood(self, mood: PetMood, duration_ms: int = 0) -> None:
+        now = time.monotonic()
+        if mood == self._mood and not duration_ms and now < self._mood_until:
+            return
+        self._mood = mood
+        self._mood_until = now + duration_ms / 1000 if duration_ms else 0
+        self._last_activity = now
+        self.set_animation(mood.value)
 
     def set_paused(self, paused: bool) -> None:
-        self._paused = paused
+        if paused == self._paused:
+            return
+        now = time.monotonic()
         if paused:
+            self._paused_at = now
             self._timer.stop()
         else:
-            self._timer.start(self._interval())
+            self._animation_started += now - self._paused_at
+            self._engine.until += now - self._paused_at
+            if self.isVisible():
+                self._timer.start(self._interval())
+        self._paused = paused
         self.update()
 
     def reset_position(self) -> None:
-        screen = self._screen_for_widget()
-        if screen is None:
-            return
-        self.move(default_position(self.size(), screen.availableGeometry()))
-        self._save_state()
-        self.update()
+        screen = QGuiApplication.primaryScreen()
+        if screen:
+            self._ensure_window_size()
+            self.move(default_position(self.size(), screen.availableGeometry()))
+            self._save_state()
 
     def apply_settings(self, settings: PetSettings) -> None:
-        was_visible = self.isVisible()
+        visible = self.isVisible()
         self._settings = settings
+        self._cache.clear()
         self._apply_window_flags()
         self.resize(self._window_size())
         self._clamp_to_screen()
-        self._timer.setInterval(self._interval())
-        if not self._paused and not self._timer.isActive():
-            self._timer.start(self._interval())
-        if was_visible:
-            self.show()
-            self.raise_()
-        if not settings.speech_bubble and self._bubble is not None:
+        if visible:
+            self.show_pet()
+        if not settings.speech_bubble and self._bubble:
             self._bubble.hide()
         self.update()
 
-    # ── geometry / state ──────────────────────────────────────────────
-
     def _interval(self) -> int:
-        return max(16, int(1000 / max(8, self._settings.animation_fps)))
+        return int(1000 / max(8, self._settings.animation_fps))
 
     def _window_size(self) -> QSize:
-        side = max(72, int(round(_CANVAS * self._settings.scale)))
-        return QSize(side, side)
+        width, height = self.pack.canvas
+        return QSize(round(width * self._settings.scale), round(height * self._settings.scale))
+
+    def _ensure_window_size(self) -> None:
+        target = self._window_size()
+        if self.size() != target:
+            self.resize(target)
+
+    def _schedule_geometry_repair(self) -> None:
+        self._geometry_repair.start()
+
+    def _repair_window_geometry(self) -> None:
+        self._ensure_window_size()
+        if self.isVisible():
+            self._clamp_to_screen()
+        self.update()
+
+    def _attach_screen_signal(self) -> None:
+        handle = self.windowHandle()
+        if handle is self._screen_handle:
+            return
+        old_handle, self._screen_handle = self._screen_handle, handle
+        if old_handle is not None:
+            try:
+                old_handle.screenChanged.disconnect(self._on_screen_changed)
+            except (RuntimeError, TypeError):
+                pass
+        if handle is not None:
+            handle.screenChanged.connect(self._on_screen_changed)
+
+    def _on_screen_changed(self, screen) -> None:
+        self._schedule_geometry_repair()
 
     def _apply_window_flags(self) -> None:
-        flags = (
-            Qt.WindowType.Tool
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-        )
+        flags = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus
         if self._settings.always_on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         if self._settings.click_through:
             flags |= Qt.WindowType.WindowTransparentForInput
         self.setWindowFlags(flags)
 
-    def _screen_by_name(self, name: str):
-        screens = QGuiApplication.screens()
-        for screen in screens:
-            if screen.name() == name:
-                return screen
-        return QGuiApplication.primaryScreen()
-
-    def _screen_for_widget(self):
-        center = self.frameGeometry().center()
-        return (
-            QGuiApplication.screenAt(center)
-            or self.screen()
-            or QGuiApplication.primaryScreen()
-        )
-
     def _restore_position(self) -> None:
-        screen = self._screen_by_name(self._state.screen)
-        if screen is None:
-            return
-        area = screen.availableGeometry()
-        if self._state.x is None or self._state.y is None:
-            position = default_position(self.size(), area)
-        else:
-            position = clamp_position(
-                QPoint(self._state.x, self._state.y),
-                self.size(),
-                area,
-            )
-        self.move(position)
+        screen = next((screen for screen in QGuiApplication.screens() if screen.name() == self._state.screen), QGuiApplication.primaryScreen())
+        if screen:
+            area = screen.availableGeometry()
+            size = self._window_size()
+            self.resize(size)
+            position = default_position(size, area)
+            if self._state.x is not None and self._state.y is not None:
+                position = clamp_position(QPoint(self._state.x, self._state.y), size, area)
+            self.move(position)
 
     def _clamp_to_screen(self) -> None:
-        screen = self._screen_for_widget()
-        if screen is None:
-            return
-        self.move(
-            clamp_position(self.pos(), self.size(), screen.availableGeometry())
-        )
+        screen = QGuiApplication.screenAt(self.frameGeometry().center()) or QGuiApplication.primaryScreen()
+        if screen:
+            self.move(clamp_position(self.pos(), self.size(), screen.availableGeometry()))
 
     def _save_state(self) -> None:
-        geometry = self.frameGeometry()
-        screen = self._screen_for_widget()
-        self._state = PetState(
-            x=geometry.x(),
-            y=geometry.y(),
-            screen=screen.name() if screen is not None else "",
-        )
+        screen = QGuiApplication.screenAt(self.frameGeometry().center()) or QGuiApplication.primaryScreen()
         try:
-            self._store.save(self._state)
+            self._store.save(PetState(self.x(), self.y(), screen.name() if screen else ""))
         except OSError:
-            # Position persistence is best-effort; never break the pet.
             pass
 
-    # ── animation clock ───────────────────────────────────────────────
-
     def _tick(self) -> None:
+        if self._paused:
+            return
         now = time.monotonic()
-        if self._mood_until and now >= self._mood_until:
+        if self._mood_until:
+            if now < self._mood_until:
+                self.update()
+                return
+            self._mood_until = 0
             self._mood = PetMood.IDLE
-            self._mood_until = 0.0
-        if (
-            self._mood in (PetMood.IDLE, PetMood.PLAYING)
-            and self._settings.idle_sleep_minutes > 0
-            and now - self._last_activity
-            >= self._settings.idle_sleep_minutes * 60
-        ):
+        sleeping = self._settings.idle_sleep_minutes > 0 and now - self._last_activity >= self._settings.idle_sleep_minutes * 60
+        if sleeping:
+            if self._mood != PetMood.SLEEP:
+                self.handle_event("pet.sleep")
             self._mood = PetMood.SLEEP
-        if now >= self._next_blink:
-            self._blink_until = now + 0.14
-            self._next_blink = now + random.uniform(2.5, 6.0)
+            self.set_animation("sleep")
+        else:
+            self.set_animation(self._engine.settle(now))
+            if now >= self._next_idle and self._engine.base == "idle":
+                self._next_idle = now + 30
+                self.handle_event("pet.idle")
         self.update()
 
-    def _blink_factor(self, now: float) -> float:
-        return 0.08 if now < self._blink_until else 1.0
+    def event(self, event) -> bool:
+        if event.type() in (
+            QEvent.Type.ScreenChangeInternal,
+            QEvent.Type.DevicePixelRatioChange,
+        ):
+            self._schedule_geometry_repair()
+        return super().event(event)
 
-    def _poke_progress(self, now: float) -> float | None:
-        progress = (now - self._poke_at) / 0.42
-        return progress if 0.0 <= progress <= 1.0 else None
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._attach_screen_signal()
+        self._schedule_geometry_repair()
 
-    # ── mouse / menu ──────────────────────────────────────────────────
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "pack") and event.size() != self._window_size():
+            self._schedule_geometry_repair()
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = (
-                event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            )
             self._drag_origin = event.globalPosition().toPoint()
+            self._drag_offset = self._drag_origin - self.pos()
             self._dragging = False
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
-            return
-        super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def mouseMoveEvent(self, event) -> None:
         if self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
             position = event.globalPosition().toPoint()
-            if (
-                self._drag_origin is not None
-                and (position - self._drag_origin).manhattanLength() > 4
-            ):
+            if not self._dragging and (position - self._drag_origin).manhattanLength() > 4:
                 self._dragging = True
-            self.move(position - self._drag_offset)
-            if self._bubble is not None:
-                self._bubble.hide()
+                self.handle_event("pet.drag")
+            if self._dragging:
+                self.move(position - self._drag_offset)
+                self._ensure_window_size()
+                if self._bubble:
+                    self._bubble.hide()
             event.accept()
-            return
-        super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton and self._drag_offset is not None:
-            was_dragging = self._dragging
-            self._drag_offset = None
-            self._drag_origin = None
+            dragged = self._dragging
+            self._drag_offset = self._drag_origin = None
             self._dragging = False
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            self._ensure_window_size()
             self._clamp_to_screen()
             self._save_state()
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
             self._last_activity = time.monotonic()
-            if not was_dragging:
+            if dragged:
+                self.handle_event("pet.drop")
+            else:
                 self.poke()
                 self.poked.emit()
-            event.accept()
-            return
-        super().mouseReleaseEvent(event)
 
-    def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def contextMenuEvent(self, event) -> None:
         menu = QMenu(self)
-        poke_action = menu.addAction("打个招呼")
-        pause_action = menu.addAction("继续动画" if self._paused else "暂停动画")
-        reset_action = menu.addAction("重置位置")
-        menu.addSeparator()
-        hide_action = menu.addAction("隐藏桌宠")
+        actions = {menu.addAction("打个招呼"): self.poke,
+                   menu.addAction("继续动画" if self._paused else "暂停动画"): lambda: self.set_paused(not self._paused),
+                   menu.addAction("回到主屏"): self.reset_position,
+                   menu.addAction("隐藏桌宠"): self.hide_pet}
         chosen = menu.exec(event.globalPos())
-        if chosen is poke_action:
-            self.poke()
-            self.poked.emit()
-        elif chosen is pause_action:
-            self.set_paused(not self._paused)
-        elif chosen is reset_action:
-            self.reset_position()
-        elif chosen is hide_action:
-            self.hide_pet()
+        if chosen in actions:
+            actions[chosen]()
 
-    def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def closeEvent(self, event) -> None:
         self._timer.stop()
-        if self._bubble is not None:
+        if self._bubble:
             self._bubble.close()
             self._bubble = None
         self._save_state()
         super().closeEvent(event)
 
-    # ── painting ──────────────────────────────────────────────────────
+    def _frame(self, path: Path) -> QPixmap:
+        if path not in self._cache:
+            if path.suffix.lower() == ".svg":
+                raster = self._window_size() * 2
+                if raster.width() > 2048 or raster.height() > 2048:
+                    raster.scale(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio)
+                pixmap = QPixmap(raster)
+                pixmap.fill(Qt.GlobalColor.transparent)
+                painter = QPainter(pixmap)
+                QSvgRenderer(str(path)).render(painter)
+                painter.end()
+            else:
+                pixmap = QPixmap(str(path))
+            cost = pixmap.width() * pixmap.height() * 4
+            while self._cache and (len(self._cache) >= 16 or sum(frame.width() * frame.height() * 4 for frame in self._cache.values()) + cost > 64 * 1024 * 1024):
+                self._cache.pop(next(iter(self._cache)))
+            self._cache[path] = pixmap
+        return self._cache[path]
 
-    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-        painter.setOpacity(max(0.0, min(1.0, self._settings.opacity)))
-
-        width = self.width()
-        height = self.height()
-        painter.translate(width / 2.0, height / 2.0)
-        factor = min(width, height) / _CANVAS
-        painter.scale(factor, factor)
-
-        now = time.monotonic()
-        self._paint_pet(painter, now, now - self._mood_started)
-
-    def _paint_pet(self, painter: QPainter, now: float, elapsed: float) -> None:
-        mood = self._mood
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setOpacity(self._settings.opacity)
+        animation = self.pack.animations.get(self._animation, self.pack.animations["idle"])
+        now = self._paused_at if self._paused else time.monotonic()
+        elapsed = max(0, now - self._animation_started)
+        count = animation.sprite.count if animation.sprite else len(animation.frames)
+        frame = int(elapsed * animation.fps)
+        frame = frame % count if animation.loop else min(frame, count - 1)
+        path = animation.frames[0] if animation.sprite else animation.frames[frame]
+        pixmap = self._frame(path)
+        source = QRectF(pixmap.rect())
+        if animation.sprite:
+            sprite = animation.sprite
+            source = QRectF((frame % sprite.columns) * sprite.frame_width, (frame // sprite.columns) * sprite.frame_height, sprite.frame_width, sprite.frame_height)
         painter.save()
-
-        if mood == PetMood.LOSE:
-            decay = max(0.0, 1.0 - elapsed / 1.2)
-            painter.translate(
-                math.sin(elapsed * 38.0) * 4.0 * decay,
-                6.0 * decay,
-            )
-            painter.rotate(-4.0 * decay)
-        elif mood == PetMood.WIN:
-            decay = max(0.0, 1.0 - elapsed / 2.5)
-            painter.translate(
-                0.0,
-                -abs(math.sin(elapsed * 7.0)) * 14.0 * decay,
-            )
-            painter.rotate(math.sin(elapsed * 10.0) * 4.0 * decay)
-        elif mood == PetMood.PLAYING:
-            painter.translate(0.0, math.sin(now * 4.8) * 1.5)
-            painter.rotate(math.sin(now * 2.4) * 1.2)
-        elif mood == PetMood.SLEEP:
-            painter.translate(0.0, math.sin(now * 1.2) * 1.0)
-            painter.rotate(2.0)
-            painter.setOpacity(painter.opacity() * 0.82)
-        else:
-            painter.translate(0.0, math.sin(now * 2.1) * 2.0)
-
-        poke = self._poke_progress(now)
-        if poke is not None:
-            squash = math.sin(poke * math.pi)
-            painter.translate(0.0, 82.0)
-            painter.scale(1.0 + 0.12 * squash, 1.0 - 0.10 * squash)
-            painter.translate(0.0, -82.0)
-        elif mood in (PetMood.IDLE, PetMood.SLEEP):
-            breathe = 1.0 + 0.012 * math.sin(now * 2.1)
-            painter.translate(0.0, 82.0)
-            painter.scale(breathe, breathe)
-            painter.translate(0.0, -82.0)
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 45))
-        painter.drawEllipse(QPointF(0.0, 82.0), 52.0, 8.0)
-
-        target = QRectF(-86.0, -88.0, 172.0, 172.0)
-        if self._pet_pixmap.isNull():
-            self._paint_fallback(painter)
-        else:
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-            painter.drawPixmap(
-                target,
-                self._pet_pixmap,
-                QRectF(self._pet_pixmap.rect()),
-            )
-
-        if mood == PetMood.WIN:
-            self._paint_sparkles(painter, elapsed)
-        elif mood == PetMood.LOSE:
-            self._paint_tear(painter, now)
-        elif mood == PetMood.SLEEP:
-            self._paint_zzz(painter, now)
-
+        painter.translate(self.width() / 2, self.height() / 2)
+        if not self._settings.reduced_motion:
+            painter.rotate(self._look_direction * 2)
+            motion = animation.motion
+            if motion == "bounce":
+                painter.translate(0, -abs(math.sin(elapsed * 7)) * self.height() * 0.07)
+            elif motion == "shake":
+                painter.rotate(math.sin(elapsed * 20) * 3)
+            elif motion == "breathe":
+                factor = 1 + math.sin(elapsed * 2) * 0.012
+                painter.scale(factor, factor)
+        painter.drawPixmap(QRectF(-self.width() * 0.47, -self.height() * 0.47, self.width() * 0.94, self.height() * 0.94), pixmap, source)
         painter.restore()
-
-    def _paint_fallback(self, painter: QPainter) -> None:
-        painter.setPen(QPen(QColor("#8a6a2a"), 2.0))
-        painter.setBrush(QColor("#e8c56a"))
-        painter.drawEllipse(QPointF(0.0, 0.0), 68.0, 68.0)
-        for direction in (-1.0, 1.0):
-            path = QPainterPath()
-            path.moveTo(direction * 30.0, -56.0)
-            path.lineTo(direction * 60.0, -86.0)
-            path.lineTo(direction * 64.0, -40.0)
-            path.closeSubpath()
-            painter.drawPath(path)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#1b1d26"))
-        painter.drawEllipse(QPointF(-24.0, -8.0), 6.0, 8.0)
-        painter.drawEllipse(QPointF(24.0, -8.0), 6.0, 8.0)
-        painter.drawEllipse(QPointF(0.0, 18.0), 9.0, 6.0)
-
-    def _paint_tear(self, painter: QPainter, now: float) -> None:
-        pulse = 0.6 + 0.4 * abs(math.sin(now * 4.0))
-        painter.save()
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(90, 170, 255, int(210 * pulse)))
-        path = QPainterPath()
-        path.moveTo(-46.0, -16.0)
-        path.cubicTo(-56.0, -2.0, -56.0, 10.0, -46.0, 10.0)
-        path.cubicTo(-36.0, 10.0, -36.0, -2.0, -46.0, -16.0)
-        painter.drawPath(path)
-        painter.setBrush(QColor(255, 255, 255, 160))
-        painter.drawEllipse(QPointF(-49.0, 2.0), 2.0, 3.0)
-        painter.restore()
-
-    def _paint_sparkles(self, painter: QPainter, elapsed: float) -> None:
-        painter.save()
-        painter.setPen(Qt.PenStyle.NoPen)
-        for index in range(6):
-            angle = index * math.pi / 3.0 + elapsed * 1.6
-            radius = 78.0 + 6.0 * math.sin(elapsed * 5.0 + index)
-            x = math.cos(angle) * radius
-            y = math.sin(angle) * radius * 0.85
-            alpha = int(150 + 80 * math.sin(elapsed * 6.0 + index))
-            painter.setBrush(QColor(255, 214, 92, max(0, min(255, alpha))))
-            painter.save()
-            painter.translate(x, y)
-            painter.rotate(elapsed * 120.0 + index * 20.0)
-            star = QPainterPath()
-            star.moveTo(0.0, -5.0)
-            star.lineTo(1.4, -1.4)
-            star.lineTo(5.0, 0.0)
-            star.lineTo(1.4, 1.4)
-            star.lineTo(0.0, 5.0)
-            star.lineTo(-1.4, 1.4)
-            star.lineTo(-5.0, 0.0)
-            star.lineTo(-1.4, -1.4)
-            star.closeSubpath()
-            painter.drawPath(star)
-            painter.restore()
-        painter.restore()
-
-    def _paint_zzz(self, painter: QPainter, now: float) -> None:
-        painter.save()
-        painter.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        for index in range(3):
-            phase = (now * 0.45 + index / 3.0) % 1.0
-            alpha = int(200 * (1.0 - phase))
-            painter.setPen(QColor(220, 230, 255, max(0, alpha)))
-            painter.drawText(
-                QPointF(64.0 + phase * 18.0, -64.0 - phase * 34.0),
-                "Z",
-            )
-        painter.restore()
+        if self._settings.show_metrics and self._metrics:
+            duration = self._metrics.get("game_time")
+            remaining = self._metrics.get("mines_remaining")
+            duration_text = f"{duration:.1f}s" if isinstance(duration, (int, float)) else "—"
+            remaining_text = f"{remaining:g}" if isinstance(remaining, (int, float)) else "—"
+            painter.setPen(QColor("#edf5ff"))
+            painter.setBrush(QColor(21, 36, 59, 225))
+            painter.drawRoundedRect(QRectF(9, self.height() - 28, self.width() - 18, 24), 8, 8)
+            painter.setFont(QFont("Segoe UI", max(7, round(8 * self._settings.scale))))
+            painter.drawText(QRectF(9, self.height() - 28, self.width() - 18, 24), Qt.AlignmentFlag.AlignCenter, f"{duration_text}  ·  ⚑ {remaining_text}")
+        painter.end()

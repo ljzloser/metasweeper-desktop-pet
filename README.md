@@ -1,49 +1,38 @@
-# Meta-Minesweeper Desktop Pet
+# MetaSweeper 通用桌宠
 
-元扫雷第三方插件：一只住在桌面上的黄土狗（Cheems）。它只读取元扫雷的官方插件事件，不读取游戏内存、不注入进程、不模拟输入。
+元扫雷第三方插件：通用桌宠运行器、可导入的宠物资源包，以及指导 AI 制作宠物的 Skill。默认角色为原创机甲电子宠物「雷灵」，不再将狗或任何角色写死到运行器中。
 
-## 功能
+## 功能与边界
 
-- 无边框、透明、置顶的桌宠窗口，不占任务栏，不抢游戏焦点。
-- 拖动换位置，位置写入插件数据目录，重启后恢复。
-- 右键菜单：打个招呼、暂停/继续动画、重置位置、隐藏桌宠。
-- 待机、游戏中、胜利、失败、睡觉五种状态；被戳时会弹一下并说话。
-- 可选对话气泡、鼠标穿透、总在最前、大小、透明度、帧率。
-- 长时间没有游戏事件会自己睡觉；鼠标操作或游戏事件会叫醒它。
+- SVG、透明 PNG、PNG 精灵图由 Qt 显示；资源包只包含配置和素材，不执行脚本。
+- 透明置顶窗口、拖动、缩放、鼠标穿透、休眠及位置恢复。
+- 游戏状态、鼠标操作与官方指标驱动陪玩动作；不读取棋盘、不开启作弊、不发送控制指令。
+- 若安装了「历史记录」插件，点击桌宠会通过官方 `HistoryService` 查询最近同类战绩，说出胜率和预计 3BV；历史插件缺失或没有样本时给出明确回退。
+- 实时与结算指标分开处理。宿主未提供的实时值显示不可用，不能以 `0` 冒充有效数据。
+- 动作有优先级和冷却，指标达到阈值后每局触发一次，避免高频输入刷屏。
+- 提供安静模式、减少动态效果和独立的游戏、鼠标、指标反应开关。
 
-桌宠形象来自网络 Cheems 表情包：[PNGWing 素材来源](https://w7.pngwing.com/pngs/132/187/png-transparent-cheems-dog.png)。素材授权尚未核实，代码的 GPLv3 许可证不代表该图片获得同样授权；公开再分发前请自行确认相关权利。
+具体宿主能力与权限见 [能力表](docs/HOST_CAPABILITIES.md)；订阅事件不代表宿主一定推送。
 
-## 安装
+## 安装与使用
 
-在插件管理器的插件市场搜索 `metasweeper-desktop-pet`，安装后重启插件管理器。也可以把 `desktop_pet/` 目录复制到元扫雷的 `plugins/` 或 `user_plugins/` 目录。
+在元扫雷插件市场搜索 `metasweeper-desktop-pet`，或将 `desktop_pet/` 复制到宿主 `user_plugins/`。启用后从插件页显示桌宠、切换角色、导入资源包和调整设置。
 
-插件稳定标识为 `desktop_pet`，数据保存在 `data/plugin_data/DesktopPetPlugin/`，窗口位置在其中的 `state.json`。
+鼠标穿透启用后无法直接点击桌宠，可从插件页关闭。数据保存在宿主 `data/plugin_data/DesktopPetPlugin/`，升级不应清空用户设置。
 
-## 使用
+## 制作自己的桌宠
 
-1. 在插件管理器中启用「桌宠」。
-2. 桌宠默认出现在主屏右下角；拖动即可换位置。
-3. 右键桌宠打开菜单；插件标签页里也有显示、隐藏、重置位置和打招呼按钮。
-4. 大小、透明度、鼠标穿透、帧率、入睡时间在插件设置页调整。
+- 包格式：[PET_PACK_FORMAT.md](docs/PET_PACK_FORMAT.md)。
+- AI 制作 Skill：[SKILL.md](skills/metasweeper-pet-author/SKILL.md)。
+- 实施范围：[DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)。
 
-鼠标穿透开启后，鼠标会直接穿过桌宠，此时无法拖动或右键；回到插件设置页关闭即可。
+宠物 ZIP 导入已安装的运行器；插件本身通过市场与版本 tag 升级。
 
-## 游戏事件
+仓库附带 Skill 可供 AI 直接读取。需要自动发现时，将整个 `skills/metasweeper-pet-author/` 复制到个人 Codex skills 目录，保留内部引用文件；调用工具时使用实际插件仓库路径。
 
-| 事件 | 桌宠表现 |
-|---|---|
-| 准备 / 研究 | 待机、呼吸、眨眼 |
-| 游戏中 / 作弊中 | 专注表情、轻微晃动 |
-| 胜利 | 跳起来、星星、对话气泡显示用时 |
-| 失败 | 摇头、沮丧表情、安慰气泡 |
-| 播放录像 | 待机 |
-| 长时间无事件 | 睡觉、Zzz |
+## 开发
 
-只订阅 `GameStatusChangeEvent` 和 `GameFinishedEvent`。不订阅鼠标移动，不读取棋盘内容，也不发送任何控制指令。
-
-## 开发与测试
-
-在已按主仓说明安装开发依赖的环境中，设置元扫雷源码路径，再从本仓库根目录运行测试：
+运行依赖由宿主提供，不新增 Pillow 或浏览器依赖。测试使用宿主环境：
 
 ```powershell
 $env:PYTHONPATH = 'D:\work\Python\Solvable-Minesweeper\src'
@@ -51,20 +40,6 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 & 'D:\work\Python\Solvable-Minesweeper\.venv\Scripts\python.exe' -m pytest
 ```
 
-插件运行依赖由宿主提供，`desktop_pet/requirements.txt` 不新增第三方包。
+修改后运行 `tools/sync_to_host.ps1` 同步宿主。该脚本限制目标必须位于预设宿主 `user_plugins` 内。
 
-修改插件后，可把包目录同步到本机宿主：
-
-```powershell
-.\tools\sync_to_host.ps1
-```
-
-默认目标是 `D:\work\Python\Solvable-Minesweeper\user_plugins\desktop_pet`；目标必须位于宿主 `user_plugins` 目录内。
-
-## 兼容性
-
-- 宿主：元扫雷 3.3.4 及以上，PySide6 6.12+。
-- 平台：Windows 优先；其他平台使用 Qt 的透明窗口能力，未做专门测试。
-- 桌宠使用随插件附带的透明 PNG，由 Qt 加载，动画与装饰由 `QPainter` 绘制；运行时不依赖 Pillow。
-
-[GPLv3 许可证](LICENSE)
+代码许可证见 [LICENSE](LICENSE)。宠物包分别声明素材来源和授权，代码许可证不代替第三方素材授权。

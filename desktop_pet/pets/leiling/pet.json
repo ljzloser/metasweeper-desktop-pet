@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "leiling",
+  "name": "雷灵",
+  "version": "1.0.0",
+  "author": "MetaSweeper Desktop Pet contributors",
+  "license": "GPL-3.0-or-later",
+  "description": "原创机甲电子宠物：锐利面罩、装甲核心与推进光效。正常陪玩不读取棋盘。",
+  "canvas": [188, 188],
+  "animations": {
+    "idle": {"frames": ["assets/idle.svg", "assets/blink.svg", "assets/idle.svg", "assets/idle.svg"], "fps": 0.8, "loop": true, "motion": "breathe"},
+    "playing": {"frames": ["assets/playing.svg"], "fps": 8, "loop": true, "motion": "breathe"},
+    "win": {"frames": ["assets/win.svg"], "fps": 8, "loop": true, "motion": "bounce"},
+    "lose": {"frames": ["assets/lose.svg"], "fps": 8, "loop": true, "motion": "shake"},
+    "sleep": {"frames": ["assets/sleep.svg"], "fps": 8, "loop": true, "motion": "breathe"},
+    "poke": {"frames": ["assets/poke.svg"], "fps": 8, "loop": false, "motion": "bounce"},
+    "drag": {"frames": ["assets/poke.svg"], "fps": 8, "loop": true, "motion": "shake"},
+    "study": {"frames": ["assets/study.svg"], "fps": 8, "loop": true, "motion": "breathe"},
+    "replay": {"frames": ["assets/replay.svg"], "fps": 8, "loop": true, "motion": "breathe"}
+  },
+  "reactions": {
+    "pet.loaded": {"animation": "poke", "text": "雷灵就位，今天也一起扫雷！", "priority": 20, "duration": 2, "cooldown": 5},
+    "pet.poke": {"animation": "poke", "text": "收到！给你充一点好运。", "priority": 60, "duration": 2, "cooldown": 2},
+    "pet.drag": {"animation": "drag", "text": "轻拿轻放～", "priority": 90, "duration": 1, "cooldown": 3},
+    "pet.sleep": {"animation": "sleep", "text": "休息一下，我在这里。", "priority": 10, "duration": 4, "cooldown": 30},
+    "game.ready": {"animation": "idle", "text": "小旗备好，随时出发。", "priority": 15, "duration": 2, "cooldown": 10},
+    "game.playing": {"animation": "playing", "text": "专注陪玩，不打扰。", "priority": 30, "duration": 2, "cooldown": 10},
+    "game.joking": {"animation": "study", "text": "练习模式，按自己的节奏来。", "priority": 30, "duration": 2, "cooldown": 10},
+    "game.study": {"animation": "study", "text": "一起琢磨。", "priority": 25, "duration": 2, "cooldown": 10},
+    "game.probability": {"animation": "study", "text": "思考时间。", "priority": 25, "duration": 2, "cooldown": 15},
+    "game.replay": {"animation": "replay", "text": "观众雷灵已入座。", "priority": 25, "duration": 3, "cooldown": 10},
+    "game.display": {"animation": "replay", "text": "观众雷灵已入座。", "priority": 25, "duration": 3, "cooldown": 10},
+    "game.replay_probability": {"animation": "replay", "text": "慢慢看，慢慢想。", "priority": 25, "duration": 3, "cooldown": 10},
+    "game.win": {"animation": "win", "text": "漂亮！这一局值得一面小旗！", "priority": 100, "duration": 6, "cooldown": 2},
+    "game.fail": {"animation": "lose", "text": "没关系，下一局一起加油。", "priority": 100, "duration": 4, "cooldown": 2},
+    "game.lose": {"animation": "lose", "text": "没关系，下一局一起加油。", "priority": 100, "duration": 4, "cooldown": 2},
+    "game.jowin": {"animation": "win", "text": "练习完成，又积累了一点经验。", "priority": 100, "duration": 5, "cooldown": 2},
+    "game.jofail": {"animation": "lose", "text": "练习就是可以再试一次。", "priority": 100, "duration": 4, "cooldown": 2},
+    "pointer.left": {"animation": "playing", "text": "", "priority": 5, "duration": 0.25, "cooldown": 0.8},
+    "pointer.right": {"animation": "playing", "text": "", "priority": 5, "duration": 0.25, "cooldown": 0.8},
+    "pointer.chord": {"animation": "poke", "text": "", "priority": 8, "duration": 0.4, "cooldown": 1.5},
+    "milestone.half": {"animation": "poke", "text": "录像已完成一半，继续观察！", "priority": 40, "duration": 2, "cooldown": 30},
+    "milestone.minute": {"animation": "study", "text": "不用急，按自己的节奏来。", "priority": 20, "duration": 2, "cooldown": 60}
+  },
+  "metric_rules": [
+    {"metric": "progress", "threshold": 0.5, "operator": ">=", "phase": "replay", "event": "milestone.half", "cooldown": 30},
+    {"metric": "game_time", "threshold": 60, "operator": ">=", "phase": "live", "event": "milestone.minute", "cooldown": 60}
+  ]
+}

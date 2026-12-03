@@ -37,6 +37,9 @@ class DesktopPetWidget(QWidget):
         self._metrics = QLabel("实时指标：等待宿主")
         self._metrics.setWordWrap(True)
         layout.addWidget(self._metrics)
+        self._forecast = QLabel("滚动预测：等待宿主")
+        self._forecast.setWordWrap(True)
+        layout.addWidget(self._forecast)
         controls = QHBoxLayout()
         for text, signal in (("显示", self.show_pet_requested), ("隐藏", self.hide_pet_requested),
                              ("回到主屏", self.reset_position_requested), ("打招呼", self.poke_requested),
@@ -102,6 +105,9 @@ class DesktopPetWidget(QWidget):
             rendered = f"{value:.2f}" if isinstance(value, (int, float)) else "—"
             values.append(f"{label} {rendered}")
         self._metrics.setText("  |  ".join(values))
+
+    def set_forecast(self, text: str) -> None:
+        self._forecast.setText(text)
 
     def set_status(self, text: str) -> None:
         self._status.setText(text)

@@ -17,17 +17,23 @@ from shared_types.queries import GetGameContextQuery
 from .behavior import Action
 from .config import DesktopPetConfig
 from .history_insight import (
-    build_history_scopes,
+    GameForecast,
+    build_history_query,
+    comparison_for_forecast,
     context_from_metrics,
     context_key,
+    forecast_next_game,
     load_history_protocol,
-    quote_for_stats,
-    stats_from_row,
+    quote_for_forecast,
+    records_from_rows,
+    sample_bbbv_for_round,
+    start_quote_for_forecast,
+    summary_for_forecast,
 )
 from .model import PetSettings
 from .packs import PackError, bundled_packs, discover_packs, install_pack
 from .pet_window import PetWindow
-from .telemetry import TelemetryAdapter
+from .telemetry import PetEvent, TelemetryAdapter
 from .widgets import DesktopPetWidget
 
 
@@ -52,6 +58,12 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
         self._mouse_timer: QTimer | None = None
         self._pending_move = None
         self._poke_quote: str | None = None
+        self._forecast: GameForecast | None = None
+        self._round_forecast: GameForecast | None = None
+        self._round_forecast_shown_id: int = -1
+        self._last_valid_context = None
+        self._last_comparison: str = ""
+        self._forecast_summary: str = "滚动预测：等待宿主"
         self._history_key: tuple[int | None, ...] | None = None
         self._history_refresh_at = 0.0
         self._history_timer: QTimer | None = None
@@ -80,6 +92,7 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
         if isinstance(widget, DesktopPetWidget):
             widget.set_packs(discover_packs(self.data_dir / "pets"), self._selected)
             widget.set_visible_state(self._visible)
+            widget.set_forecast(self._forecast_summary)
 
     def on_initialized(self) -> None:
         self._stopping = False
@@ -136,6 +149,7 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
         self._selected = pack.id
         self._pet = PetWindow(self.data_dir / "state.json", self._settings, pack)
         self._pet.set_poke_text_provider(self._current_poke_text)
+        self._pet.set_forecast_providers(self._current_start_forecast_text, self._current_comparison_text)
         self._pet.visibility_changed.connect(self._visibility, Qt.ConnectionType.QueuedConnection)
         if self._settings.show_on_start:
             self._pet.show_pet()
@@ -153,8 +167,43 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
         self.run_on_widget(lambda widget, value: widget.set_status(value), text)
 
     def _dispatch(self, events: list) -> None:
-        for event in events:
+        for event in self._enrich_forecast_events(events):
             self.run_on_gui(self._deliver, event.name, event.metrics, event.text)
+
+    def _enrich_forecast_events(self, events: list[PetEvent]) -> list[PetEvent]:
+        enriched: list[PetEvent] = []
+        for item in events:
+            if item.name == "round.reset":
+                self._round_forecast = None
+                enriched.append(item)
+            elif item.name == "game.playing":
+                context = self._effective_context()
+                if context is not None and (
+                    self._forecast is None or context_key(context) != self._history_key
+                ):
+                    self._maybe_refresh_history_quote(force=True)
+                if self._forecast is not None and self._round_forecast_shown_id != self._adapter.round_id:
+                    self._round_forecast = sample_bbbv_for_round(self._forecast)
+                    self._round_forecast_shown_id = self._adapter.round_id
+                    start_text = start_quote_for_forecast(self._round_forecast)
+                else:
+                    if self._round_forecast is None:
+                        self._round_forecast = self._forecast
+                    start_text = ""
+                enriched.append(PetEvent(item.name, item.metrics, start_text or item.text))
+            elif item.name == "game.finished":
+                baseline = self._round_forecast or self._forecast
+                comparison = comparison_for_forecast(baseline, item.metrics)
+                self._round_forecast = None
+                if comparison:
+                    self._last_comparison = comparison
+                    self.run_on_widget(lambda widget, value: widget.set_forecast(value), comparison)
+                    enriched.append(PetEvent(item.name, item.metrics, comparison))
+                else:
+                    enriched.append(item)
+            else:
+                enriched.append(item)
+        return enriched
 
     def _deliver(self, name: str, metrics: dict, text: str) -> None:
         if self._pet and not self._stopping:
@@ -175,6 +224,16 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
         self._dispatch(self._adapter.context(result, synchronize_status=not bool(self._adapter.state)))
         self.run_on_widget(lambda widget, value: widget.set_metrics(value), dict(self._adapter.metrics))
         self._maybe_refresh_history_quote()
+        if (
+            self._adapter.state == "playing"
+            and self._forecast is not None
+            and self._round_forecast_shown_id != self._adapter.round_id
+        ):
+            self._round_forecast = sample_bbbv_for_round(self._forecast)
+            self._round_forecast_shown_id = self._adapter.round_id
+            start_text = start_quote_for_forecast(self._round_forecast)
+            if start_text:
+                self.run_on_gui(self._deliver, "game.playing", dict(self._adapter.metrics), start_text)
 
     def _on_status_changed(self, event) -> None:
         self._dispatch(self._adapter.status(event))
@@ -202,6 +261,24 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
     def _current_poke_text(self) -> str | None:
         return self._poke_quote
 
+    def _current_start_forecast_text(self) -> str:
+        text = start_quote_for_forecast(self._round_forecast or self._forecast)
+        if text:
+            return text
+        if self._poke_quote:
+            return self._poke_quote
+        return "当前还没有本局预测，等待获取同难度同模式历史记录。"
+
+    def _current_comparison_text(self) -> str:
+        return self._last_comparison or "当前还没有可查看的上局预测复盘。"
+
+    def _effective_context(self):
+        context = context_from_metrics(self._adapter.metrics)
+        if context.level is not None and context.mode is not None:
+            self._last_valid_context = context
+            return context
+        return self._last_valid_context
+
     def _refresh_history_quote(self) -> None:
         self._maybe_refresh_history_quote(force=True)
 
@@ -211,41 +288,52 @@ class DesktopPetPlugin(BasePlugin[DesktopPetConfig]):
         now = time.monotonic()
         if not self._adapter.connected:
             self._poke_quote = None
+            self._forecast = None
+            self._round_forecast = None
+            self._last_valid_context = None
+            self._forecast_summary = "滚动预测：等待宿主"
             self._history_key = None
             self._history_refresh_at = now + 10.0
+            self.run_on_widget(lambda widget, value: widget.set_forecast(value), self._forecast_summary)
             return
-        context = context_from_metrics(self._adapter.metrics)
+        context = self._effective_context()
+        if context is None:
+            context = context_from_metrics(self._adapter.metrics)
         key = context_key(context)
         if not force and key == self._history_key and now < self._history_refresh_at:
             return
         self._history_key = key
         self._history_refresh_at = now + 30.0
-        self._poke_quote = self._build_history_quote(context)
+        self._forecast, self._poke_quote, self._forecast_summary = self._build_history_forecast(context)
+        self.run_on_widget(lambda widget, value: widget.set_forecast(value), self._forecast_summary)
 
-    def _build_history_quote(self, context) -> str:
+    def _build_history_forecast(self, context) -> tuple[GameForecast | None, str, str]:
+        query = build_history_query(context)
+        if query is None:
+            return None, quote_for_forecast(None), summary_for_forecast(None)
         protocol = load_history_protocol()
         if protocol is None:
             self.logger.debug("HistoryService protocol is unavailable")
-            return "历史记录插件还没准备好，暂时算不了胜率和 3BV。"
+            return None, "历史记录插件还没准备好，暂时无法滚动预测。", "滚动预测：历史记录插件未就绪"
         if not self.has_service(protocol):
             self.logger.debug("HistoryService is not registered")
-            return "历史记录插件没有启用，打开后我才能算胜率和 3BV。"
+            return None, "历史记录插件没有启用，打开后我才能滚动预测本局走势。", "滚动预测：历史记录插件未启用"
         try:
             service = self.get_service_proxy(protocol)
-            stats = None
-            for scope in build_history_scopes(context):
-                row = service.raw_query_one(scope.sql, scope.params, timeout=1.0)
-                candidate = stats_from_row(row, scope.label)
-                if candidate.total > 0:
-                    stats = candidate
-                    if candidate.total >= 3:
-                        break
-            quote = quote_for_stats(stats)
-            self.logger.debug(f"History insight: {quote}")
-            return quote
+            rows = service.raw_query(query.sql, query.params, timeout=1.0)
+            records = records_from_rows(rows)
+            forecast = forecast_next_game(records, query.label, level=context.level, now_ts=time.time())
+            quote = quote_for_forecast(forecast)
+            summary = summary_for_forecast(forecast)
+            self.logger.debug(f"History forecast: {quote}")
+            return forecast, quote, summary
         except Exception as error:
-            self.logger.debug(f"History insight unavailable: {error}")
-            return "历史记录暂时查不到，先按自己的节奏来。"
+            self.logger.debug(f"History forecast unavailable: {error}")
+            return None, "历史记录暂时查不到，先按自己的节奏来。", "滚动预测：暂时无法读取历史"
+
+    def _build_history_quote(self, context) -> str:
+        _, quote, _ = self._build_history_forecast(context)
+        return quote
 
     def _request_show(self) -> None:
         self.run_on_gui(lambda: self._pet.show_pet() if self._pet else None)

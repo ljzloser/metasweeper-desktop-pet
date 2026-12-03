@@ -70,6 +70,8 @@ class PetWindow(QWidget):
         self._next_idle = time.monotonic() + 25
         self._look_direction = 0.0
         self._poke_text_provider: Callable[[], str | None] | None = None
+        self._start_forecast_provider: Callable[[], str | None] | None = None
+        self._comparison_provider: Callable[[], str | None] | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -161,13 +163,19 @@ class PetWindow(QWidget):
             for event in self._rules.update(self._metrics):
                 self.handle_event(event)
         action = self._engine.trigger(name, now)
+        spoke = False
         if action:
             self.set_animation(action.animation)
             if not self._settings.quiet_mode:
                 message = text or (action.text if use_reaction_text else "")
-                self.say(message)
+                if message:
+                    duration = 5500 if name == "game.playing" and text else 3500
+                    self.say(message, duration)
+                    spoke = True
+        if text and not spoke and name == "game.playing" and not self._settings.quiet_mode:
+            self.say(text, 5500)
         if text and name == "game.finished" and not self._settings.quiet_mode:
-            self.say(text, 6000)
+            self.say(text, 6500)
         self.update()
 
     def show_pet(self) -> None:
@@ -205,6 +213,35 @@ class PetWindow(QWidget):
 
     def set_poke_text_provider(self, provider: Callable[[], str | None] | None) -> None:
         self._poke_text_provider = provider
+
+    def set_forecast_providers(
+        self,
+        start_provider: Callable[[], str | None] | None,
+        comparison_provider: Callable[[], str | None] | None,
+    ) -> None:
+        self._start_forecast_provider = start_provider
+        self._comparison_provider = comparison_provider
+
+    def show_start_forecast(self) -> None:
+        self._show_provider_bubble(self._start_forecast_provider, 6000)
+
+    def show_last_comparison(self) -> None:
+        self._show_provider_bubble(self._comparison_provider, 6500)
+
+    def _show_provider_bubble(
+        self,
+        provider: Callable[[], str | None] | None,
+        duration_ms: int,
+    ) -> None:
+        if provider is None:
+            return
+        try:
+            message = provider()
+        except Exception:
+            return
+        if isinstance(message, str) and message.strip():
+            self._last_activity = time.monotonic()
+            self.say(message.strip(), duration_ms)
 
     def poke(self) -> None:
         message = None
@@ -416,7 +453,9 @@ class PetWindow(QWidget):
 
     def contextMenuEvent(self, event) -> None:
         menu = QMenu(self)
-        actions = {menu.addAction("打个招呼"): self.poke,
+        actions = {menu.addAction("查看本局预测"): self.show_start_forecast,
+                   menu.addAction("查看上局复盘"): self.show_last_comparison,
+                   menu.addAction("打个招呼"): self.poke,
                    menu.addAction("继续动画" if self._paused else "暂停动画"): lambda: self.set_paused(not self._paused),
                    menu.addAction("回到主屏"): self.reset_position,
                    menu.addAction("隐藏桌宠"): self.hide_pet}
